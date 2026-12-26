@@ -21,7 +21,7 @@ Infrastructure drift detection for Terraform, Helm and Kubernetes (early develop
 
 ## Overview
 
-DriftGuard is a tool in early development that aims to compare your infrastructure-as-code (Terraform + Helm) with live AWS and Kubernetes resources, classify any drift by risk, and write a report.
+DriftGuard is a tool in early development that compares your infrastructure-as-code (Terraform + Helm) with live AWS and Kubernetes resources, classifies any drift by risk, and writes a report.
 
 It is built for engineers who manage AWS EKS, Terraform and GitOps workflows, and is designed to run inside Kubernetes.
 
@@ -31,13 +31,33 @@ It is built for engineers who manage AWS EKS, Terraform and GitOps workflows, an
 |---|---|
 | Load desired state from Terraform state and Helm templates | Implemented |
 | Collect live state (EC2 instances, security groups, Kubernetes deployments, services and config maps) | Implemented |
-| Compare desired and live values field by field | In progress: the analyzer still uses placeholder values |
+| Compare desired and live values field by field | Implemented for the resources below |
 | Policy rules (ignored, warning, critical) | Implemented |
 | JSON reports to stdout, a file or S3 | Implemented |
 | Prometheus metrics, Grafana dashboard and alert rules | Implemented |
 | Auto-remediation, GitHub pull requests, Slack alerts, LLM triage | Planned |
 
-Don't rely on its drift results in production yet.
+The comparison is tested with fixtures, simulated AWS and a Kubernetes API server. It hasn't been run against a production account yet, so check its results before you act on them.
+
+### What it compares
+
+| Resource | Compared |
+|---|---|
+| EC2 instances | Type, AMI, subnet, key, private IP, monitoring, IAM profile, security groups, metadata options, tags |
+| Security groups | Every ingress and egress rule, inline or standalone, including rules added by hand. Tags |
+| Deployments and services | Every field set in the rendered chart. Containers, environment variables and ports added by hand |
+| Config maps | Every key, including added ones |
+
+Missing resources are reported too. Values of environment variables and config map keys whose names suggest a secret are replaced with `<redacted>`.
+
+### Known limits
+
+- Desired AWS values come from the Terraform state, not the `.tf` files. A manual change that a refresh or apply has already written to the state isn't reported.
+- Resources that exist only in AWS or the cluster aren't reported.
+- Charts are rendered with their default values, and the chart directory's name as the release name. Releases installed with other values or names will show drift.
+- A Kubernetes field the chart doesn't set is ignored, because it can't be told apart from a server default.
+- If a Horizontal Pod Autoscaler manages a deployment, leave `replicas` out of the chart or ignore `k8s_deployment.spec.replicas` in the policies.
+- Kafka topics can be compared, but loading the desired topics isn't implemented yet.
 
 ## Why DriftGuard?
 
@@ -256,7 +276,9 @@ Implement `CloudDetector` interface for GCP/Azure
 
 ## Roadmap
 
-- Real field-by-field comparison of desired and live state
+- Custom Helm values files and release names
+- More AWS resource types, such as EKS node groups and S3 buckets
+- Loading desired Kafka topics
 - GitHub pull requests and Slack alerts for drift that needs review
 - Auto-remediation with a dry-run mode, off by default
 - Optional LLM summaries of drift impact

@@ -2,7 +2,7 @@
 
 ## Overview
 
-DriftGuard follows a modular architecture designed for autonomous infrastructure drift detection and remediation. The system consists of several key components that work together to monitor, analyze, and reconcile infrastructure state.
+DriftGuard follows a modular architecture designed for infrastructure drift detection. The system consists of several key components that work together to monitor, analyze and report on infrastructure state.
 
 ## Components
 
@@ -54,7 +54,7 @@ DriftGuard follows the principle of least privilege:
 - **Network Isolation**: Runs in isolated namespace with optional NetworkPolicy restrictions
 - **OIDC Authentication**: Secure authentication for CI/CD pipelines using OpenID Connect
 
-Auto-remediation is disabled by default and must be explicitly enabled per environment.
+Auto-remediation isn't implemented yet. DriftGuard only reads and reports.
 
 ## Observability
 

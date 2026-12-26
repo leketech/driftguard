@@ -33,21 +33,23 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Import required modules
+# Import required modules. The repository root has to be on the path because this
+# file is run as a script (python agent/main.py).
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
-    from config_loader import load_config
-    from detectors.aws_detector import AWSDetector
-    from detectors.k8s_detector import K8sDetector
-    from diff_analyzer import DiffAnalyzer
-    from policy_engine import PolicyEngine
-    from reporter import Reporter
-    from monitoring import DriftGuardMonitoring
+    from agent.config_loader import load_config
+    from agent.detectors.aws_detector import AWSDetector
+    from agent.detectors.k8s_detector import K8sDetector
+    from agent.diff_analyzer import DiffAnalyzer
+    from agent.policy_engine import PolicyEngine
+    from agent.reporter import Reporter
+    from agent.monitoring import DriftGuardMonitoring
 except ImportError as e:
     logger.error(f"Failed to import required modules: {e}")
     sys.exit(1)
 
 try:
-    from detectors.kafka_detector import KafkaDetector
+    from agent.detectors.kafka_detector import KafkaDetector
 except ImportError:
     KafkaDetector = None
     logger.warning("KafkaDetector module not found, Kafka monitoring will be disabled")
@@ -159,7 +161,20 @@ def run_drift_detection():
         else:
             kafka_diffs = []
 
-        # Count drift events
+        if diff_analyzer.failed:
+            logger.error("Part of the comparison failed, so this report is incomplete")
+            monitoring.record_error('diff_error', 'diff_analyzer')
+
+        # Apply policies
+        logger.info("Applying policies...")
+        aws_actions = policy_engine.evaluate(aws_diffs)
+        k8s_actions = policy_engine.evaluate(k8s_diffs)
+        if kafka_enabled:
+            kafka_actions = policy_engine.evaluate(kafka_diffs)
+        else:
+            kafka_actions = []
+
+        # Count drift events, after the policies have set their severity
         for diff in aws_diffs:
             severity = getattr(diff, 'severity', 'unknown')
             if hasattr(severity, 'value'):
@@ -181,15 +196,6 @@ def run_drift_detection():
                     severity = severity.value
                 resource_type = getattr(diff, 'resource_type', 'unknown')
                 monitoring.record_drift(resource_type, severity)
-
-        # Apply policies
-        logger.info("Applying policies...")
-        aws_actions = policy_engine.evaluate(aws_diffs)
-        k8s_actions = policy_engine.evaluate(k8s_diffs)
-        if kafka_enabled:
-            kafka_actions = policy_engine.evaluate(kafka_diffs)
-        else:
-            kafka_actions = []
 
         # Count remediation attempts and successes
         all_actions = aws_actions + k8s_actions
