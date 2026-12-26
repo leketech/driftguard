@@ -1,6 +1,6 @@
 # DriftGuard
 
-Autonomous Infrastructure Drift Detector & Self-Healer for DevOps Engineers
+Infrastructure drift detection for Terraform, Helm and Kubernetes (early development)
 
 ## 📚 Table of Contents
 - [Overview](#overview)
@@ -12,8 +12,7 @@ Autonomous Infrastructure Drift Detector & Self-Healer for DevOps Engineers
 - [Getting Started](#getting-started)
 - [Configuration](#configuration)
 - [Deployment](#deployment)
-- [Usage Examples](#usage-examples)
-- [Policies & Remediation Rules](#policies--remediation-rules)
+- [Policies](#policies)
 - [Extending DriftGuard](#extending-driftguard)
 - [Roadmap](#roadmap)
 - [Testing](#testing)
@@ -22,9 +21,23 @@ Autonomous Infrastructure Drift Detector & Self-Healer for DevOps Engineers
 
 ## Overview
 
-DriftGuard is an autonomous AI-assisted DevOps agent that continuously compares your infrastructure-as-code (IaC) state (Terraform + Helm) with live cloud and Kubernetes resources. It detects configuration drift, classifies its risk level, and either auto-remediates or opens a pull request for human review—helping maintain system integrity, security, and compliance.
+DriftGuard is a tool in early development that aims to compare your infrastructure-as-code (Terraform + Helm) with live AWS and Kubernetes resources, classify any drift by risk, and write a report.
 
-Built for engineers managing AWS EKS, Terraform, and GitOps workflows, DriftGuard runs natively in Kubernetes and integrates with your existing CI/CD and monitoring stack.
+It is built for engineers who manage AWS EKS, Terraform and GitOps workflows, and is designed to run inside Kubernetes.
+
+### Project status
+
+| Part | Status |
+|---|---|
+| Load desired state from Terraform state and Helm templates | Implemented |
+| Collect live state (EC2 instances, security groups, Kubernetes deployments, services and config maps) | Implemented |
+| Compare desired and live values field by field | In progress: the analyzer still uses placeholder values |
+| Policy rules (ignored, warning, critical) | Implemented |
+| JSON reports to stdout, a file or S3 | Implemented |
+| Prometheus metrics, Grafana dashboard and alert rules | Implemented |
+| Auto-remediation, GitHub pull requests, Slack alerts, LLM triage | Planned |
+
+Don't rely on its drift results in production yet.
 
 ## Why DriftGuard?
 
@@ -35,34 +48,17 @@ Infrastructure drift—unauthorized or accidental changes to live systems—lead
 - Failed Terraform applies due to state conflicts
 - Compliance violations
 
-Traditional tools (e.g., terraform plan) only detect drift on-demand. DriftGuard proactively monitors, intelligently triages, and safely reconciles—turning drift management into a self-healing capability.
+Running `terraform plan` only shows drift when someone runs it. The goal of DriftGuard is to check on a schedule and show the risky changes first.
 
 ## Key Features
 
-✅ **Multi-layer drift detection**
-- AWS resources (via Terraform state)
-- Kubernetes workloads (via Helm release manifests)
+- **State collection** from Terraform state, Helm charts, AWS and Kubernetes
+- **Rule-based classification** of drift as ignored, warning or critical, set in `config/policies.yaml`
+- **JSON reports** written to stdout, a file or S3
+- **Runs inside your cluster** as a Kubernetes CronJob or Deployment
+- **Observability** through Prometheus metrics, a Grafana dashboard and alerting rules
 
-✅ **Risk-aware classification**
-- Uses rule-based + lightweight LLM heuristics to label drift as safe, warning, or critical
-
-✅ **Policy-driven remediation**
-- Auto-fix in dev environments
-- GitHub PR + Slack alert for production
-
-✅ **Git-native workflow**
-- All actions are logged as Git commits or PR comments
-
-✅ **Runs inside your cluster**
-- Deploy as a Kubernetes CronJob or Deployment
-
-✅ **Audit-ready**
-- Immutable JSON reports stored in S3 or Git
-
-✅ **Observability-first**
-- Built-in Prometheus metrics for drift events, remediation success rates, and agent performance
-- Pre-configured Grafana dashboards for visualizing drift trends
-- Alerting rules for critical drift events and agent health
+See [Project status](#project-status) for what is still in progress.
 
 ## Architecture
 
@@ -105,9 +101,9 @@ A pre-built Grafana dashboard is included to visualize drift trends, remediation
 | Orchestration | Kubernetes CronJob / Argo Workflows |
 | IaC Tools | Terraform CLI, Helm CLI |
 | Cloud | AWS (EKS, S3, DynamoDB, IAM) |
-| Git | GitHub API (for PRs/comments) |
-| AI Component | Rule engine + optional TinyLLM for log analysis |
-| Logging | Structured JSON → S3 / stdout / GitHub |
+| Git | Clones the IaC repository over HTTPS |
+| Classification | Rule engine |
+| Logging | JSON reports → S3 / stdout / file |
 
 ## Security Model
 
@@ -119,7 +115,7 @@ DriftGuard follows the principle of least privilege:
 - **Network Isolation**: Runs in isolated namespace with optional NetworkPolicy restrictions
 - **OIDC Authentication**: Secure authentication for CI/CD pipelines using OpenID Connect
 
-🔒 Auto-remediation is disabled by default. You must explicitly allow it per environment.
+DriftGuard does not change your infrastructure. Auto-remediation is planned, not implemented.
 
 ## Getting Started
 
@@ -130,7 +126,7 @@ See [Getting Started Guide](docs/getting-started.md) for detailed instructions.
 - Kubernetes cluster (tested on EKS 1.30+)
 - Terraform state stored in S3 with DynamoDB locking
 - Helm releases managed via Git (no kubectl apply mix)
-- GitHub Personal Access Token (for PR automation)
+- GitHub token with read access, if your IaC repository is private
 
 ### Quick Start
 
@@ -142,7 +138,7 @@ cd driftguard
 export GIT_REPO_URL="https://github.com/leketech/driftguard.git"
 export GIT_BRANCH="main"
 export AWS_REGION="us-east-1"
-export AWS_ACCOUNT_ID="909807568796"
+export AWS_ACCOUNT_ID="123456789012"
 export TERRAFORM_STATE_KEY="terraform/state.tfstate"
 export GITHUB_TOKEN="your-github-token"
 
@@ -189,7 +185,7 @@ module "driftguard_oidc" {
   dynamodb_table = "drift-locks"
   eks_cluster_name = "driftguard-cluster"
   aws_region = "us-east-1"
-  account_id = "909807568796"
+  account_id = "123456789012"
 }
 ```
 
@@ -211,7 +207,7 @@ helm install driftguard ./charts/driftguard \
   --namespace driftguard \
   --set git.repoUrl="https://github.com/leketech/driftguard.git" \
   --set aws.region="us-east-1" \
-  --set aws.accountId="909807568796"
+  --set aws.accountId="123456789012"
 ```
 
 **Option B: Continuous monitoring (Deployment)**
@@ -222,7 +218,7 @@ helm install driftguard ./charts/driftguard \
   --set schedule="" \
   --set git.repoUrl="https://github.com/your-org/your-iac-repo.git" \
   --set aws.region="us-east-1" \
-  --set aws.accountId="909807568796"
+  --set aws.accountId="123456789012"
 ```
 
 ### 5. GitHub Actions CI/CD
@@ -236,37 +232,15 @@ To use it, configure the required secrets in your GitHub repository:
 - `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` for container registry
 - `AWS_ACCOUNT_ID` and `AWS_REGION` for OIDC authentication
 
-## Usage Examples
+## Policies
 
-### Example 1: Detect EKS Node Group Size Drift
+Drift rules live in `config/policies.yaml`:
 
-**Desired**: node_count = 3 in Terraform
-**Live**: Someone manually scaled to 5 via AWS Console
-**DriftGuard Action**:
-- Logs drift as Warning
-- Opens PR: "Revert EKS node group to 3 instances"
-- Slack alert sent to #infra-alerts
+- `ignore`: not reported as drift that needs action
+- `critical`: for example security group ingress rules and container images
+- everything else is treated as a warning
 
-### Example 2: Auto-fix Dev Namespace Image Tag
-
-**Desired**: image: myapp:v1.2 in Helm chart (dev branch)
-**Live**: Pod running v1.1 (stale deploy)
-**DriftGuard Action**:
-- Classifies as Safe (non-prod)
-- Runs helm upgrade --namespace dev automatically
-- Commits reconciliation log to S3
-
-## Policies & Remediation Rules
-
-DriftGuard uses a two-tier policy system:
-
-1. **Environment Policy**: Define which namespaces/clusters allow auto-remediation.
-2. **Resource Sensitivity Rules**:
-   - `critical`: Always require approval (e.g., IAM roles, network ACLs)
-   - `warning`: Auto-remediate in dev, alert in prod
-   - `ignored`: Never report (e.g., timestamps, provider-generated fields)
-
-You can extend rules using Python plugins (`agent/rules/custom.py`).
+The `remediation` section is reserved for planned auto-remediation. Today the policy engine only records a suggested action in the report.
 
 ## Extending DriftGuard
 
@@ -276,22 +250,17 @@ You can extend rules using Python plugins (`agent/rules/custom.py`).
 2. Implement `detect()` method returning `DriftReport`
 3. Register in `main.py`
 
-### Add AI Triage (Advanced)
-
-1. Enable `USE_LLM=true`
-2. Mount a quantized TinyLLM (e.g., TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF)
-3. Use for summarizing drift impact from past incident logs
-
 ### Support New Cloud Provider
 
 Implement `CloudDetector` interface for GCP/Azure
 
 ## Roadmap
 
-- ✅ MVP (v0.1): AWS + K8s drift detection, GitHub alerts
-- 🔜 v0.2: Auto-remediation with dry-run mode
-- 🔜 v0.3: UI dashboard (Grafana plugin)
-- 🔜 v1.0: Multi-cloud, webhook integrations, drift forecasting
+- Real field-by-field comparison of desired and live state
+- GitHub pull requests and Slack alerts for drift that needs review
+- Auto-remediation with a dry-run mode, off by default
+- Optional LLM summaries of drift impact
+- More cloud providers
 
 ## Testing
 
