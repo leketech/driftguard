@@ -8,7 +8,7 @@ import logging
 from typing import List, Dict, Any
 from datetime import datetime
 import boto3
-from models import DriftReport, RemediationAction
+from .models import DriftReport, RemediationAction
 
 logger = logging.getLogger(__name__)
 

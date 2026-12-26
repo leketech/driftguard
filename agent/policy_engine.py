@@ -3,6 +3,7 @@
 Policy Engine for DriftGuard
 """
 
+import re
 import yaml
 import logging
 from typing import List, Dict, Any
@@ -71,6 +72,9 @@ class PolicyEngine:
             severity = self._classify_severity(report)
             report.severity = severity
             
+            if severity == DriftSeverity.IGNORED:
+                continue
+            
             # Determine action based on severity and environment
             action = self._determine_action(report)
             if action:
@@ -88,16 +92,19 @@ class PolicyEngine:
         Returns:
             DriftSeverity enum value
         """
+        # Policies name fields without list selectors: containers.image, not containers[web].image
+        field = re.sub(r'\[[^\]]*\]', '', f"{report.resource_type}.{report.field_path}")
+        
         # Check if the drift should be ignored
         ignore_patterns = self.policies.get('drift_rules', {}).get('ignore', [])
         for pattern in ignore_patterns:
-            if pattern in f"{report.resource_type}.{report.field_path}":
+            if pattern in field:
                 return DriftSeverity.IGNORED
         
         # Check if the drift is critical
         critical_patterns = self.policies.get('drift_rules', {}).get('critical', [])
         for pattern in critical_patterns:
-            if pattern in f"{report.resource_type}.{report.field_path}":
+            if pattern in field:
                 return DriftSeverity.CRITICAL
         
         # Default to warning

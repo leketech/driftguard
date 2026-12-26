@@ -7,7 +7,7 @@ import boto3
 import subprocess
 import json
 import logging
-from typing import Dict, Any
+from typing import Any, Callable, Dict, List
 
 logger = logging.getLogger(__name__)
 
@@ -99,33 +99,7 @@ class AWSDetector:
             if 'root_module' in state_values:
                 root_module = state_values['root_module']
                 
-                # Process resources in the root module
-                if 'resources' in root_module:
-                    for resource in root_module['resources']:
-                        resource_info = {
-                            'type': resource.get('type', ''),
-                            'name': resource.get('name', ''),
-                            'provider': resource.get('provider_name', ''),
-                            'values': resource.get('values', {}),
-                            'address': resource.get('address', ''),
-                            'mode': resource.get('mode', '')
-                        }
-                        resources.append(resource_info)
-                
-                # Process child modules if they exist
-                if 'child_modules' in root_module:
-                    for module in root_module['child_modules']:
-                        if 'resources' in module:
-                            for resource in module['resources']:
-                                resource_info = {
-                                    'type': resource.get('type', ''),
-                                    'name': resource.get('name', ''),
-                                    'provider': resource.get('provider_name', ''),
-                                    'values': resource.get('values', {}),
-                                    'address': resource.get('address', ''),
-                                    'mode': resource.get('mode', '')
-                                }
-                                resources.append(resource_info)
+                resources.extend(self._module_resources(root_module))
         
         # Extract outputs
         outputs = {}
@@ -139,6 +113,33 @@ class AWSDetector:
             "resources": resources,
             "outputs": outputs
         }
+    
+    def _module_resources(self, module: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Collect the resources of a module and of every module nested inside it"""
+        resources = [
+            {
+                'type': resource.get('type', ''),
+                'name': resource.get('name', ''),
+                'provider': resource.get('provider_name', ''),
+                'values': resource.get('values', {}),
+                'address': resource.get('address', ''),
+                'mode': resource.get('mode', '')
+            }
+            for resource in module.get('resources', [])
+        ]
+        for child in module.get('child_modules', []):
+            resources.extend(self._module_resources(child))
+        return resources
+    
+    @staticmethod
+    def _describe_all(describe: Callable[..., Dict[str, Any]], key: str) -> Dict[str, Any]:
+        """Call an EC2 describe method until there are no more pages"""
+        response = describe()
+        items = list(response.get(key, []))
+        while response.get('NextToken'):
+            response = describe(NextToken=response['NextToken'])
+            items.extend(response.get(key, []))
+        return {key: items}
     
     def get_live_state(self) -> Dict[str, Any]:
         """
@@ -154,15 +155,16 @@ class AWSDetector:
         s3 = boto3.client('s3', region_name=self.aws_region)
         
         # Get EC2 instances
-        ec2_instances = ec2.describe_instances()
+        ec2_instances = self._describe_all(ec2.describe_instances, 'Reservations')
         
         # Get security groups
-        security_groups = ec2.describe_security_groups()
+        security_groups = self._describe_all(ec2.describe_security_groups, 'SecurityGroups')
         
         # Build live state
         live_state = {
             "ec2_instances": ec2_instances,
-            "security_groups": security_groups
+            "security_groups": security_groups,
+            "region": self.aws_region
         }
         
         return live_state

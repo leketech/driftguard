@@ -7,7 +7,7 @@ Before deploying DriftGuard, ensure you have:
 1. **Kubernetes cluster** (tested on EKS 1.30+)
 2. **Terraform state** stored in S3 with DynamoDB locking
 3. **Helm releases** managed via Git (no kubectl apply mix)
-4. **GitHub Personal Access Token** (for PR automation)
+4. **GitHub Personal Access Token** (to clone a private IaC repository)
 5. **AWS Account** with permissions to create IAM roles and OIDC providers (for CI/CD authentication)
 
 ## Quick Start
@@ -48,7 +48,7 @@ drift_rules:
 export GIT_REPO_URL="https://github.com/your-org/your-iac-repo.git"
 export GIT_BRANCH="main"
 export AWS_REGION="us-east-1"
-export AWS_ACCOUNT_ID="909807568796"
+export AWS_ACCOUNT_ID="123456789012"
 export TERRAFORM_STATE_KEY="terraform/state.tfstate"
 export GITHUB_TOKEN="your-github-token"
 ```
@@ -80,15 +80,15 @@ helm install driftguard ./charts/driftguard \
 | GIT_REPO_URL | IaC Git repository | https://github.com/your-org/your-iac-repo.git |
 | GIT_BRANCH | Branch to monitor | main |
 | AWS_REGION | Target AWS region | us-east-1 |
-| AWS_ACCOUNT_ID | AWS account ID | 909807568796 |
+| AWS_ACCOUNT_ID | AWS account ID | 123456789012 |
 | TERRAFORM_STATE_KEY | S3 key for .tfstate | terraform/state.tfstate |
-| GITHUB_TOKEN | For PR automation | ghp_xxx |
+| GITHUB_TOKEN | To clone a private IaC repository | ghp_xxx |
 
 ### Policies
 
 Configure policies in `config/policies.yaml`:
 
-- **remediation.auto_apply**: Define which environments/namespaces allow auto-remediation
+- **remediation.auto_apply**: Reserved for auto-remediation, which isn't implemented yet
 - **drift_rules.ignore**: Patterns to ignore during drift detection
 - **drift_rules.critical**: Patterns to classify as critical drift
 
@@ -110,7 +110,7 @@ module "driftguard_oidc" {
   dynamodb_table = "terraform-locks"
   eks_cluster_name = "your-eks-cluster"
   aws_region = "us-east-1"
-  account_id = "909807568796"
+  account_id = "123456789012"
 }
 ```
 
@@ -120,20 +120,16 @@ Both the IAM and OIDC modules now use a shared IAM policy module to ensure consi
 
 ## Usage Examples
 
-### Example 1: Detect EKS Node Group Size Drift
+DriftGuard reports drift. It doesn't change anything, open pull requests or send alerts to Slack yet.
 
-**Desired**: node_count = 3 in Terraform
-**Live**: Someone manually scaled to 5 via AWS Console
-**DriftGuard Action**:
-- Logs drift as Warning
-- Opens PR: "Revert EKS node group to 3 instances"
-- Slack alert sent to #infra-alerts
+### Example 1: SSH opened by hand
 
-### Example 2: Auto-fix Dev Namespace Image Tag
+**Desired**: the security group allows only port 443 in Terraform
+**Live**: someone added port 22 from `0.0.0.0/0` in the AWS console
+**Report**: `ingress[tcp 22, 0.0.0.0/0]` on `aws_security_group.web`, expected nothing, classified as critical
 
-**Desired**: image: myapp:v1.2 in Helm chart (dev branch)
-**Live**: Pod running v1.1 (stale deploy)
-**DriftGuard Action**:
-- Classifies as Safe (non-prod)
-- Runs helm upgrade --namespace dev automatically
-- Commits reconciliation log to S3
+### Example 2: Image changed in the cluster
+
+**Desired**: `image: myapp:v1.2` in the Helm chart
+**Live**: the deployment runs `myapp:v1.1`
+**Report**: `spec.template.spec.containers[myapp].image`, expected `myapp:v1.2`, actual `myapp:v1.1`, classified as critical

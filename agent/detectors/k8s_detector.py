@@ -172,7 +172,8 @@ class K8sDetector:
                 "namespaces": [],
                 "deployments": [],
                 "services": [],
-                "configmaps": []
+                "configmaps": [],
+                "unavailable": True
             }
         
         # Initialize Kubernetes clients
